@@ -125,7 +125,7 @@ dependencies = [
  "http-body-util",
  "open-runo-poem-compat",
  "reqwest",
- "rust-json 0.1.0",
+ "rjson",
  "scraper",
  "serde",
  "serde_json",
@@ -2011,7 +2011,7 @@ dependencies = [
  "hyper",
  "open-runo-connect-core",
  "prost-reflect",
- "rust-json 0.1.0 (git+https://github.com/aon-co-jp/RS-JSON)",
+ "rust-json",
  "serde_json",
  "tokio",
 ]
@@ -2183,7 +2183,7 @@ dependencies = [
  "poem",
  "prost-reflect",
  "reqwest",
- "rust-json 0.1.0 (git+https://github.com/aon-co-jp/RS-JSON)",
+ "rust-json",
  "schemars",
  "serde",
  "serde_json",
@@ -3057,6 +3057,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rjson"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sonic-rs",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "rkyv"
 version = "0.8.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3094,16 +3104,6 @@ dependencies = [
  "rand 0.10.3",
  "rcgen",
  "zfs_accel_hlsl",
-]
-
-[[package]]
-name = "rust-json"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sonic-rs",
- "thiserror 2.0.21",
 ]
 
 [[package]]

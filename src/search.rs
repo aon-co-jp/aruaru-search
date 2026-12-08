@@ -678,7 +678,7 @@ impl Searcher {
                 bail!("HTTP {}", resp.status().as_u16());
             }
             let body = resp.text().await?;
-            let j: serde_json::Value = rust_json::secure::from_str_secure(&body, &rust_json::secure::Limits { max_bytes: 4 << 20, ..Default::default() })
+            let j: serde_json::Value = rjson::secure::from_str_secure(&body, &rjson::secure::Limits { max_bytes: 4 << 20, ..Default::default() })
                 .map_err(|e| anyhow::anyhow!("応答を読めません: {e}"))?;
             let scores: Vec<f64> = j
                 .get("scores")

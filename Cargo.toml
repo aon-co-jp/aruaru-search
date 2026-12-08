@@ -14,7 +14,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "signa
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sonic-rs = "0.5"
-rust-json = { path = ".deps/RS-JSON", features = ["fast"] }
+rjson = { path = ".deps/RJSON", features = ["fast"] }
 anyhow = "1"
 futures = "0.3"
 scraper = "0.29"
