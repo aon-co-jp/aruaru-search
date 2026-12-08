@@ -1,7 +1,7 @@
 //! Connect の「単純呼び出し(unary)」で受ける API(2026-11-04、REST から移行)。
 //!
 //! 形式は `POST /aruaru_search.<Service>/<Method>`、本文は JSON(`content-type: application/json`)。
-//! 読み込みは RS-JSON の `from_str_secure`(サイズ・深さ・重複キーの上限つき)、書き出しは `rust_json::fast`。
+//! 読み込みは RJSON の `from_str_secure`(サイズ・深さ・重複キーの上限つき)、書き出しは `rjson::fast`。
 //! エラーは Connect の形式 `{"code": "...", "message": "..."}`。
 //!
 //! - `Search/Search`      `{q, hl, gl, n}` → `{results, warnings}`
@@ -15,7 +15,7 @@ use std::sync::Arc;
 use http_body_util::{BodyExt, Limited};
 use open_runo_poem_compat::hyper_compat::json_response;
 use open_runo_poem_compat::{handler_fn, post, Request, Response, Route, StatusCode};
-use rust_json::secure::Limits;
+use rjson::secure::Limits;
 use serde::{Deserialize, Serialize};
 
 use crate::{archive_org, client_of, maintain, search, Ctx};
@@ -40,9 +40,9 @@ fn fail(code: &str, message: &str) -> Response {
 }
 
 fn ok(value: &impl Serialize) -> Response {
-    // RS-JSON の `to_vec` が書き出したバイト列をそのまま返す(以前は serde_json::Value に
+    // RJSON の `to_vec` が書き出したバイト列をそのまま返す(以前は serde_json::Value に
     // 読み戻して書き直していた二重の変換をやめた)
-    match rust_json::fast::to_vec(value) {
+    match rjson::fast::to_vec(value) {
         Ok(b) => {
             let mut resp = Response::new(open_runo_poem_compat::hyper_compat::fixed_body(
                 bytes::Bytes::from(b),
@@ -56,7 +56,7 @@ fn ok(value: &impl Serialize) -> Response {
     }
 }
 
-/// 本文を RS-JSON の上限つきで読む。空の本文は既定値として扱う。
+/// 本文を RJSON の上限つきで読む。空の本文は既定値として扱う。
 async fn read<T: serde::de::DeserializeOwned + Default>(req: Request) -> Result<T, Response> {
     let bytes = Limited::new(req.into_body(), BODY_MAX)
         .collect()
@@ -68,7 +68,7 @@ async fn read<T: serde::de::DeserializeOwned + Default>(req: Request) -> Result<
     }
     let s = std::str::from_utf8(&bytes)
         .map_err(|_| fail("invalid_argument", "body must be UTF-8 / 本文は UTF-8 にしてください"))?;
-    rust_json::secure::from_str_secure(
+    rjson::secure::from_str_secure(
         s,
         &Limits { max_bytes: BODY_MAX, ..Limits::default() },
     )
