@@ -8,6 +8,7 @@ repository = "https://github.com/aon-co-jp/aruaru-search"
 rust-version = "1.75"
 
 [dependencies]
+open-cpu = { path = ".deps/open-cpu" }
 # RPoem は deps.lock でコミット固定し .deps/ に取得したものを使う(scripts/fetch-deps)。
 open-runo-poem-compat = { path = ".deps/RPoem/crates/open-runo-poem-compat" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "signal", "time", "net", "io-util"] }

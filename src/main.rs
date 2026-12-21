@@ -7,6 +7,7 @@
 //!
 //! 毎朝7時(日本時間)と起動時に、全ての検索元を点検し、読み取れなくなったものは AI(aruaru-llm)で自動保守する。
 
+mod local;
 mod archive;
 mod connect;
 mod archive_org;
@@ -92,6 +93,12 @@ async fn schedule(ctx: Arc<Ctx>) {
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "local-worker") {
+        return local::worker().await;
+    }
+    if std::env::args_os().nth(1).is_some_and(|arg|arg=="local") {
+        return local::run().await;
+    }
     let bind: SocketAddr = std::env::var("ARUARU_SEARCH_BIND")
         .unwrap_or_else(|_| "127.0.0.1:4610".into())
         .parse()

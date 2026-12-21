@@ -216,7 +216,13 @@ impl Searcher {
             next_probe = (now + probe_delay(kind, 0)).min(now + secs);
             c.insert(
                 def.id.clone(),
-                Cool { until: now + secs, level, kind, probe_failures: 0, next_probe },
+                Cool {
+                    until: now + secs,
+                    level,
+                    kind,
+                    probe_failures: 0,
+                    next_probe,
+                },
             );
         }
         if let Ok(mut st) = self.status.write() {
@@ -414,7 +420,13 @@ impl Searcher {
     }
 
     /// 休止を見ずに、1回だけ取得する(失敗の種類を返す。休止の記録はしない)。
-    async fn fetch_raw(&self, def: &EngineDef, q: &str, hl: &str, gl: &str) -> Result<String, Fail> {
+    async fn fetch_raw(
+        &self,
+        def: &EngineDef,
+        q: &str,
+        hl: &str,
+        gl: &str,
+    ) -> Result<String, Fail> {
         let interval = if def.interval_ms > 0 {
             Duration::from_millis(def.interval_ms)
         } else {
@@ -427,7 +439,8 @@ impl Searcher {
             .header("Accept-Language", if hl.is_empty() { "en" } else { hl });
         req = if def.is_api() {
             // 公式 API は、連絡先の分かる名乗りを求められる(Wikimedia のポリシー等)ので、ブラウザを装わない
-            req.header("User-Agent", API_UA).header("Accept", "application/json")
+            req.header("User-Agent", API_UA)
+                .header("Accept", "application/json")
         } else {
             req.header("Accept", "text/html,application/xhtml+xml")
         };
@@ -518,7 +531,12 @@ impl Searcher {
                 // 応答(いわゆる「ソフトブロック」)。誤った結果を返さず、その検索元を休ませる。
                 if err.is_none() && !def.is_api() && !covers_query(q, &hits) {
                     // 拒否より軽い制限なので、休むのは最長3時間(段階2)まで
-                    self.block(def, BlockKind::Rejected, "検索語の一部しか反映されない結果", 2);
+                    self.block(
+                        def,
+                        BlockKind::Rejected,
+                        "検索語の一部しか反映されない結果",
+                        2,
+                    );
                     hits.clear();
                     err = Some("検索語の一部しか反映されない結果でした(機械利用を疑われて制限されている可能性)".to_string());
                 }
@@ -604,7 +622,9 @@ impl Searcher {
                     .read()
                     .map(|e| {
                         e.iter()
-                            .filter(|d| d.enabled && !ids.contains(&d.id) && !self.is_cooling(&d.id))
+                            .filter(|d| {
+                                d.enabled && !ids.contains(&d.id) && !self.is_cooling(&d.id)
+                            })
                             .cloned()
                             .collect()
                     })
@@ -661,35 +681,7 @@ impl Searcher {
             return None;
         }
         let top = merged.len().min(RERANK_TOP);
-        let docs: Vec<String> = merged[..top]
-            .iter()
-            .map(|m| format!("{} {}", m.title, m.snippet))
-            .collect();
-        let call = async {
-            let resp = self
-                .http
-                .post(format!("{}/aruaru_llm.Llm/Rerank", base.trim_end_matches('/')))
-                .header("x-tenant", "aruaru-search")
-                .json(&serde_json::json!({ "query": q, "documents": docs }))
-                .timeout(RERANK_TIMEOUT)
-                .send()
-                .await?;
-            if !resp.status().is_success() {
-                bail!("HTTP {}", resp.status().as_u16());
-            }
-            let body = resp.text().await?;
-            let j: serde_json::Value = rjson::secure::from_str_secure(&body, &rjson::secure::Limits { max_bytes: 4 << 20, ..Default::default() })
-                .map_err(|e| anyhow::anyhow!("応答を読めません: {e}"))?;
-            let scores: Vec<f64> = j
-                .get("scores")
-                .and_then(|s| s.as_array())
-                .map(|a| a.iter().filter_map(|v| v.as_f64()).collect())
-                .unwrap_or_default();
-            if scores.len() != top {
-                bail!("応答の件数が合いません");
-            }
-            Ok(scores)
-        };
+        let call = scores_for(&self.http, &base, q, merged);
         match call.await {
             Ok(scores) => {
                 blend(&mut merged[..top], &scores);
@@ -1035,7 +1027,9 @@ mod tests {
         let h2 = hits.clone();
         tokio::spawn(async move {
             loop {
-                let Ok((mut c, _)) = l.accept().await else { return };
+                let Ok((mut c, _)) = l.accept().await else {
+                    return;
+                };
                 h2.fetch_add(1, Ordering::SeqCst);
                 let m = mode.load(Ordering::SeqCst);
                 tokio::spawn(async move {
@@ -1083,7 +1077,11 @@ mod tests {
         assert_eq!(probe_delay(BlockKind::Rejected, 0), 600);
         assert_eq!(probe_delay(BlockKind::Rejected, 1), 1200);
         assert_eq!(probe_delay(BlockKind::Rejected, 2), 2400);
-        assert_eq!(probe_delay(BlockKind::Rejected, 30), 7200, "上限あり・あふれない");
+        assert_eq!(
+            probe_delay(BlockKind::Rejected, 30),
+            7200,
+            "上限あり・あふれない"
+        );
         assert_eq!(probe_delay(BlockKind::Network, 0), 20);
         assert_eq!(probe_delay(BlockKind::Network, 9), 120);
         // 理由ごとの休む長さ: ネットワーク障害 < 429 < 拒否
@@ -1110,12 +1108,18 @@ mod tests {
         // 時刻が来て、相手が復帰していれば、休止の途中でも即復帰
         mode.store(2, Ordering::SeqCst);
         t.store(1_000_000 + 600, Ordering::SeqCst);
-        assert_eq!(s.probe_due(None).await, vec![("duckduckgo".to_string(), true)]);
+        assert_eq!(
+            s.probe_due(None).await,
+            vec![("duckduckgo".to_string(), true)]
+        );
         assert!(!s.is_cooling("duckduckgo"));
         let h = s.health();
         assert_eq!(h["engines"][0]["ok"], true);
         assert_eq!(h["engines"][0]["last_probe"]["ok"], true);
-        assert!(s.fetch_page(&def, "x", "en", "").await.is_ok(), "休止が解けて通常の検索に使える");
+        assert!(
+            s.fetch_page(&def, "x", "en", "").await.is_ok(),
+            "休止が解けて通常の検索に使える"
+        );
     }
 
     #[tokio::test]
@@ -1129,15 +1133,27 @@ mod tests {
             s.block(&def, BlockKind::Rejected, "試験", 4);
         }
         let until = 5_000 + COOLDOWN_STEPS[2];
-        assert_eq!(s.status.read().unwrap()["duckduckgo"].cooldown_until_unix, until);
+        assert_eq!(
+            s.status.read().unwrap()["duckduckgo"].cooldown_until_unix,
+            until
+        );
         let mut now = 5_000;
         for (fails, gap) in [(1u32, 1200u64), (2, 2400), (3, 4800), (4, 7200)] {
-            now = s.status.read().unwrap()["duckduckgo"].next_probe_unix.max(now);
+            now = s.status.read().unwrap()["duckduckgo"]
+                .next_probe_unix
+                .max(now);
             t.store(now, Ordering::SeqCst);
-            assert_eq!(s.probe_due(None).await, vec![("duckduckgo".to_string(), false)]);
+            assert_eq!(
+                s.probe_due(None).await,
+                vec![("duckduckgo".to_string(), false)]
+            );
             let st = s.status.read().unwrap()["duckduckgo"].clone();
             assert_eq!(st.probe_failures, fails);
-            assert_eq!(st.next_probe_unix, (now + gap).min(until), "指数バックオフ(上限2時間、休止の満了時が上限)");
+            assert_eq!(
+                st.next_probe_unix,
+                (now + gap).min(until),
+                "指数バックオフ(上限2時間、休止の満了時が上限)"
+            );
             assert_eq!(st.cooldown_until_unix, until, "探りの失敗で休止は延びない");
             assert_eq!(st.last_probe_ok, Some(false));
         }
@@ -1174,13 +1190,78 @@ mod tests {
         let mut b = mock_engine(pg);
         b.id = "b".into();
         let (s, _t) = fake(20_000, vec![a, b]);
-        let (r, _) = s.search("東京", "en", "US", 5).await.expect("b の結果が返る");
+        let (r, _) = s
+            .search("東京", "en", "US", 5)
+            .await
+            .expect("b の結果が返る");
         assert!(!r.is_empty());
         assert!(s.is_cooling("a") && !s.is_cooling("b"));
         let before = hits_good.load(Ordering::SeqCst);
-        let (r, _) = s.search("大阪", "en", "US", 5).await.expect("a が休止中でも結果が返る");
+        let (r, _) = s
+            .search("大阪", "en", "US", 5)
+            .await
+            .expect("a が休止中でも結果が返る");
         assert!(!r.is_empty());
         assert!(hits_good.load(Ordering::SeqCst) > before);
         assert_eq!(PROBE_QUERY, "wikipedia");
     }
+}
+
+async fn scores_for(
+    client: &reqwest::Client,
+    base: &str,
+    q: &str,
+    merged: &[Merged],
+) -> anyhow::Result<Vec<f64>> {
+    let top = merged.len().min(RERANK_TOP);
+    let docs: Vec<String> = merged[..top]
+        .iter()
+        .map(|m| format!("{} {}", m.title, m.snippet))
+        .collect();
+    let call = async {
+        let resp = client
+            .post(format!(
+                "{}/aruaru_llm.Llm/Rerank",
+                base.trim_end_matches('/')
+            ))
+            .header("x-tenant", "aruaru-search")
+            .json(&serde_json::json!({ "query": q, "documents": docs }))
+            .timeout(RERANK_TIMEOUT)
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            bail!("HTTP {}", resp.status().as_u16());
+        }
+        let body = resp.text().await?;
+        let j: serde_json::Value = rjson::secure::from_str_secure(
+            &body,
+            &rjson::secure::Limits {
+                max_bytes: 4 << 20,
+                ..Default::default()
+            },
+        )
+        .map_err(|e| anyhow::anyhow!("応答を読めません: {e}"))?;
+        let scores: Vec<f64> = j
+            .get("scores")
+            .and_then(|s| s.as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_f64()).collect())
+            .unwrap_or_default();
+        if scores.len() != top {
+            bail!("応答の件数が合いません");
+        }
+        Ok(scores)
+    };
+    call.await
+}
+
+pub(crate) async fn local_rerank(q: &str, items: &mut [Merged]) -> anyhow::Result<()> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let scores = scores_for(&client, "http://127.0.0.1:4600", q, items).await?;
+    let top = &mut items[..scores.len()];
+    blend(top, &scores);
+    top.sort_by(|a, b| b.score.total_cmp(&a.score));
+    Ok(())
 }

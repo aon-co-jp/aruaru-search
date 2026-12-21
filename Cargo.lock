@@ -123,6 +123,7 @@ dependencies = [
  "bytes",
  "futures",
  "http-body-util",
+ "open-cpu",
  "open-runo-poem-compat",
  "reqwest",
  "rjson",
