@@ -652,6 +652,7 @@ impl Searcher {
             );
         }
         let mut merged = merge(&per_engine, &lang, n.max(RERANK_TOP));
+        by_coverage(q, &mut merged);
         if let Some(w) = self.semantic_rerank(q, &mut merged).await {
             warnings.push(w);
         }
@@ -787,6 +788,28 @@ fn norm_url(u: &str) -> String {
     u.trim_end_matches('/').to_string()
 }
 
+/// 検索語のうち、題名・要約・URL に出てくる割合で点数を下げる(1語だけ合う一般的なページを下へ)。
+/// 語に分けられない言語(空白の無い日本語など)や1語の検索は変えない。
+pub fn by_coverage(q: &str, items: &mut [Merged]) {
+    let words = |text: &str| -> std::collections::HashSet<String> {
+        text.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|w| w.len() > 2)
+            .map(String::from)
+            .collect()
+    };
+    let asked = words(q);
+    if asked.len() < 2 {
+        return;
+    }
+    for m in items.iter_mut() {
+        let found = words(&format!("{} {} {}", m.title, m.snippet, m.link));
+        let hit = asked.intersection(&found).count() as f64 / asked.len() as f64;
+        m.score *= 0.25 + 0.75 * hit;
+    }
+    items.sort_by(|a, b| b.score.total_cmp(&a.score));
+}
+
 /// 順位の逆数の和(RRF、k=60)で統合する。
 pub fn merge(per_engine: &[(EngineDef, Vec<Hit>)], lang: &Lang, n: usize) -> Vec<Merged> {
     let mut by_url: HashMap<String, Merged> = HashMap::new();
@@ -835,6 +858,20 @@ pub fn merge(per_engine: &[(EngineDef, Vec<Hit>)], lang: &Lang, n: usize) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_matching_more_of_the_query_come_first() {
+        let item = |title: &str, score: f64| Merged {
+            title: title.into(),
+            link: "https://x.example/".into(),
+            snippet: String::new(),
+            engines: vec![],
+            score,
+        };
+        let mut v = vec![item("Welcome to Python", 0.0164), item("No module named tomllib in Python", 0.0147)];
+        by_coverage("python No module named tomllib", &mut v);
+        assert!(v[0].title.contains("tomllib"));
+    }
 
     fn def(id: &str, w: f64) -> EngineDef {
         EngineDef {
