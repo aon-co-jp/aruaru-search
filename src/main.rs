@@ -136,9 +136,9 @@ async fn main() -> std::io::Result<()> {
     if let Ok(mut w) = searcher.store.write() {
         *w = store;
     }
-    // 意味による並べ替え(aruaru-llm の多言語の埋め込み)。`ARUARU_SEARCH_RERANK=off` で無効にできる
+    // 意味による並べ替え(open-gtr `gtr api` の埋め込み。旧 aruaru-llm と同じ呼び方)。`ARUARU_SEARCH_RERANK=off` で無効にできる
     let llm_base =
-        std::env::var("ARUARU_LLM_URL").unwrap_or_else(|_| "http://127.0.0.1:4600".into());
+        std::env::var("GTR_URL").or_else(|_| std::env::var("ARUARU_LLM_URL")).unwrap_or_else(|_| "http://127.0.0.1:4600".into());
     if std::env::var("ARUARU_SEARCH_RERANK").map_or(true, |v| v != "off") {
         searcher.set_rerank(Some(llm_base.clone()));
     }
