@@ -788,6 +788,11 @@ fn norm_url(u: &str) -> String {
     u.trim_end_matches('/').to_string()
 }
 
+fn bigrams(text: &str) -> std::collections::HashSet<String> {
+    let c: Vec<char> = text.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+    c.windows(2).map(|w| w.iter().collect()).collect()
+}
+
 /// 検索語のうち、題名・要約・URL に出てくる割合で点数を下げる(1語だけ合う一般的なページを下へ)。
 /// 語に分けられない言語(空白の無い日本語など)や1語の検索は変えない。
 pub fn by_coverage(q: &str, items: &mut [Merged]) {
@@ -798,7 +803,13 @@ pub fn by_coverage(q: &str, items: &mut [Merged]) {
             .map(String::from)
             .collect()
     };
-    let asked = words(q);
+    let mut asked = words(q);
+    // 空白の無い日本語などは、文字の2連(Engram の n-gram 参照と同じ考え方)で数える
+    let dense = asked.len() < 2 && q.chars().any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{4e00}'..='\u{9fff}'));
+    let words = |text: &str| if dense { bigrams(text) } else { words(text) };
+    if dense {
+        asked = words(q);
+    }
     if asked.len() < 2 {
         return;
     }
@@ -858,6 +869,21 @@ pub fn merge(per_engine: &[(EngineDef, Vec<Hit>)], lang: &Lang, n: usize) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn japanese_without_spaces_is_reordered_too() {
+        let item = |title: &str, score: f64| Merged {
+            title: title.into(),
+            link: "https://x.example/".into(),
+            snippet: String::new(),
+            engines: vec![],
+            score,
+        };
+        let mut v = vec![item("東京の観光案内", 0.0164), item("東京の天気予報", 0.0147)];
+        by_coverage("東京の天気予報", &mut v);
+        v.sort_by(|a, b| b.score.total_cmp(&a.score));
+        assert!(v[0].title.contains("天気"));
+    }
 
     #[test]
     fn pages_matching_more_of_the_query_come_first() {
